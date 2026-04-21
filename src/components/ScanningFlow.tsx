@@ -272,7 +272,7 @@ export default function ScanningFlow() {
         if (!upperLip || !lowerLip || !noseTip || !landmarks) {
           setMessage("Please ensure your face is visible in the camera.");
         }
-        if (distance < 0.3) {
+        else if (distance < 0.3) {
           setMessage("Please move closer to the camera.");
         }
         else if (distance > 0.4) {
@@ -565,9 +565,8 @@ export default function ScanningFlow() {
                   threadMessages.map((item) => (
                     <div
                       key={item.id}
-                      className={`rounded-md px-3 py-2 text-sm ${
-                        item.sender === "patient" ? "bg-blue-500/20 text-blue-100" : "bg-zinc-800 text-zinc-200"
-                      }`}
+                      className={`rounded-md px-3 py-2 text-sm ${item.sender === "patient" ? "bg-blue-500/20 text-blue-100" : "bg-zinc-800 text-zinc-200"
+                        }`}
                     >
                       {item.content}
                     </div>
