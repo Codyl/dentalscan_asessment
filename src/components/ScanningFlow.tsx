@@ -17,7 +17,8 @@ import { displayVideoDetections } from "@/utils/helpers/displayVideoDetections";
 export default function ScanningFlow() {
   const videoRef = useRef<HTMLVideoElement>(null);
   const overlayChildrenRef = useRef<HTMLElement[]>([]);
-  const liveViewRef = useRef<HTMLDivElement>(null);
+  /** Sibling of video inside the mirrored wrapper — detection overlays append here (same transform as video). */
+  const overlayLayerRef = useRef<HTMLDivElement>(null);
   const [camReady, setCamReady] = useState(false);
   const [capturedImages, setCapturedImages] = useState<string[]>([]);
   const [currentStep, setCurrentStep] = useState(0);
@@ -30,8 +31,8 @@ export default function ScanningFlow() {
     if (!faceDetector || !camReady || currentStep >= 5) return;
 
     const video = videoRef.current;
-    const liveView = liveViewRef.current;
-    if (!video || !liveView) return;
+    const overlayLayer = overlayLayerRef.current;
+    if (!video || !overlayLayer) return;
 
     let cancelled = false;
 
@@ -39,8 +40,8 @@ export default function ScanningFlow() {
       if (cancelled) return;
 
       const v = videoRef.current;
-      const lv = liveViewRef.current;
-      if (!v || !lv) {
+      const layer = overlayLayerRef.current;
+      if (!v || !layer) {
         rafRef.current = requestAnimationFrame(predictWebcam);
         return;
       }
@@ -58,7 +59,7 @@ export default function ScanningFlow() {
       if (v.currentTime !== lastVideoTimeRef.current) {
         lastVideoTimeRef.current = v.currentTime;
         const detections = faceDetector.detectForVideo(v, startTimeMs).detections;
-        displayVideoDetections(detections, lv, overlayChildrenRef.current, v, true);
+        displayVideoDetections(detections, layer, overlayChildrenRef.current, v);
       }
 
       rafRef.current = requestAnimationFrame(predictWebcam);
@@ -83,10 +84,10 @@ export default function ScanningFlow() {
       cancelled = true;
       cancelAnimationFrame(rafRef.current);
       video.removeEventListener("loadeddata", startLoop);
-      const lv = liveViewRef.current;
+      const layer = overlayLayerRef.current;
       for (const el of overlayChildrenRef.current) {
-        if (el.parentNode === lv) {
-          lv.removeChild(el);
+        if (layer && el.parentNode === layer) {
+          layer.removeChild(el);
         }
       }
       overlayChildrenRef.current.length = 0;
@@ -147,20 +148,23 @@ export default function ScanningFlow() {
       <div className="relative aspect-[3/4] w-full max-w-md overflow-hidden bg-zinc-950">
         {currentStep < 5 ? (
           <>
-            <div ref={liveViewRef} className="absolute inset-0 z-0">
+            <div className="absolute inset-0 z-[12] -scale-x-100">
               <video
                 ref={videoRef}
                 autoPlay
                 playsInline
                 muted
-                className="absolute inset-0 h-full w-full -scale-x-100 object-cover grayscale opacity-80"
+                className="absolute inset-0 z-0 h-full w-full object-cover grayscale opacity-80"
               />
-            </div>
-
-            {/* TODO: Implement the Guidance Overlay here */}
-            <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center border-2 border-dashed border-zinc-700">
-              {/* <span className="text-[10px] text-zinc-500 uppercase tracking-widest">Guidance Placeholder</span> */}
-              <span className="w-full aspect-square border-2 border-dashed border-zinc-700 rounded-full"></span>
+              {/* TODO: Implement the Guidance Overlay here */}
+              <div className="pointer-events-none absolute inset-0 z-[11] flex items-center justify-center border-2 border-dashed border-zinc-700">
+                <span className="aspect-square w-full rounded-full border-2 border-dashed border-zinc-700" />
+              </div>
+              <div
+                ref={overlayLayerRef}
+                className="pointer-events-none absolute inset-0 z-[15]"
+                aria-hidden
+              />
             </div>
 
             {/* Instruction Overlay */}

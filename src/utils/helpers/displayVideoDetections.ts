@@ -60,14 +60,11 @@ export function displayVideoDetections(
   const ow = liveView.clientWidth;
 
   for (let detection of detections) {
-    let box = intrinsicRectToLayout(
-      video,
-      liveView,
-      detection.boundingBox.originX,
-      detection.boundingBox.originY,
-      detection.boundingBox.width,
-      detection.boundingBox.height
-    );
+    const bb = detection.boundingBox;
+    if (!bb) continue;
+
+    let box = intrinsicRectToLayout(video, liveView, bb.originX, bb.originY, bb.width, bb.height);
+
     if (mirrorOverlayX && ow > 0) {
       box = { ...box, left: ow - box.left - box.width };
     }
