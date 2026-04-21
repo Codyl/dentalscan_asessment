@@ -12,3 +12,39 @@ body {
   color: rgb(var(--foreground-rgb));
   background: rgb(var(--background-start-rgb));
 }
+
+/* MediaPipe-style face detection overlay (tasks-vision webcam demo) */
+.highlighter {
+  position: absolute;
+  border: 2px solid rgba(0, 255, 0, 0.9);
+  background: transparent;
+  pointer-events: none;
+  z-index: 15;
+  box-sizing: border-box;
+}
+
+.face-detection-info {
+  position: absolute;
+  margin: 0;
+  padding: 0 4px;
+  font-size: 10px;
+  line-height: 1.2;
+  color: #fff;
+  text-shadow: 0 0 2px #000;
+  pointer-events: none;
+  z-index: 16;
+  box-sizing: border-box;
+}
+
+.key-point {
+  position: absolute;
+  width: 6px;
+  height: 6px;
+  margin: 0;
+  padding: 0;
+  background: #ff0000;
+  border-radius: 50%;
+  pointer-events: none;
+  z-index: 15;
+  box-sizing: border-box;
+}

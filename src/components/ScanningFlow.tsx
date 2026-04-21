@@ -1,8 +1,9 @@
 "use client";
 
 import React, { useState, useRef, useCallback, useEffect } from "react";
-import { Camera, RefreshCw, CheckCircle2 } from "lucide-react";
+import { Camera, CheckCircle2 } from "lucide-react";
 import useFaceDetector from "@/app/hooks/useFaceDetector";
+import { displayVideoDetections } from "@/utils/helpers/displayVideoDetections";
 
 /**
  * CHALLENGE: SCAN ENHANCEMENT
@@ -15,31 +16,83 @@ import useFaceDetector from "@/app/hooks/useFaceDetector";
 
 export default function ScanningFlow() {
   const videoRef = useRef<HTMLVideoElement>(null);
+  const overlayChildrenRef = useRef<HTMLElement[]>([]);
+  const liveViewRef = useRef<HTMLDivElement>(null);
   const [camReady, setCamReady] = useState(false);
   const [capturedImages, setCapturedImages] = useState<string[]>([]);
   const [currentStep, setCurrentStep] = useState(0);
   const { faceDetector } = useFaceDetector();
 
-  let lastVideoTime = -1;
-  function renderLoop(): void {
-    const video = document.getElementById("video") as HTMLVideoElement;
-
-    if (video?.readyState >= 2 / HTMLMediaElement.HAVE_CURRENT_DATA && video.videoHeight > 0 && video.videoWidth > 0 && video.currentTime !== lastVideoTime) {
-      const detections = faceDetector.detectForVideo(video, video.currentTime * 1000);
-      // console.log(detections);
-      lastVideoTime = video.currentTime;
-    }
-
-    requestAnimationFrame(() => {
-      renderLoop();
-    });
-  }
+  const lastVideoTimeRef = useRef(-1);
+  const rafRef = useRef(0);
 
   useEffect(() => {
-    if (faceDetector) {
-      renderLoop();
+    if (!faceDetector || !camReady || currentStep >= 5) return;
+
+    const video = videoRef.current;
+    const liveView = liveViewRef.current;
+    if (!video || !liveView) return;
+
+    let cancelled = false;
+
+    function predictWebcam() {
+      if (cancelled) return;
+
+      const v = videoRef.current;
+      const lv = liveViewRef.current;
+      if (!v || !lv) {
+        rafRef.current = requestAnimationFrame(predictWebcam);
+        return;
+      }
+
+      if (
+        v.readyState < HTMLMediaElement.HAVE_CURRENT_DATA ||
+        v.videoWidth === 0 ||
+        v.videoHeight === 0
+      ) {
+        rafRef.current = requestAnimationFrame(predictWebcam);
+        return;
+      }
+
+      const startTimeMs = performance.now();
+      if (v.currentTime !== lastVideoTimeRef.current) {
+        lastVideoTimeRef.current = v.currentTime;
+        const detections = faceDetector.detectForVideo(v, startTimeMs).detections;
+        displayVideoDetections(detections, lv, overlayChildrenRef.current, v, true);
+      }
+
+      rafRef.current = requestAnimationFrame(predictWebcam);
     }
-  }, [faceDetector]);
+
+    function startLoop() {
+      if (cancelled) return;
+      rafRef.current = requestAnimationFrame(predictWebcam);
+    }
+
+    if (
+      video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA &&
+      video.videoWidth > 0 &&
+      video.videoHeight > 0
+    ) {
+      startLoop();
+    } else {
+      video.addEventListener("loadeddata", startLoop, { once: true });
+    }
+
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(rafRef.current);
+      video.removeEventListener("loadeddata", startLoop);
+      const lv = liveViewRef.current;
+      for (const el of overlayChildrenRef.current) {
+        if (el.parentNode === lv) {
+          lv.removeChild(el);
+        }
+      }
+      overlayChildrenRef.current.length = 0;
+      lastVideoTimeRef.current = -1;
+    };
+  }, [faceDetector, camReady, currentStep]);
 
   const VIEWS = [
     { label: "Front View", instruction: "Smile and look straight at the camera." },
@@ -91,25 +144,27 @@ export default function ScanningFlow() {
       </div>
 
       {/* Main Viewport */}
-      <div className="relative w-full max-w-md aspect-[3/4] bg-zinc-950 overflow-hidden flex items-center justify-center">
+      <div className="relative aspect-[3/4] w-full max-w-md overflow-hidden bg-zinc-950">
         {currentStep < 5 ? (
           <>
-            <video
-              ref={videoRef}
-              autoPlay
-              playsInline
-              className="w-full h-full object-cover grayscale opacity-80"
-              id="video"
-            />
+            <div ref={liveViewRef} className="absolute inset-0 z-0">
+              <video
+                ref={videoRef}
+                autoPlay
+                playsInline
+                muted
+                className="absolute inset-0 h-full w-full -scale-x-100 object-cover grayscale opacity-80"
+              />
+            </div>
 
             {/* TODO: Implement the Guidance Overlay here */}
-            <div className="absolute inset-0 border-2 border-dashed border-zinc-700 pointer-events-none flex items-center justify-center">
+            <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center border-2 border-dashed border-zinc-700">
               {/* <span className="text-[10px] text-zinc-500 uppercase tracking-widest">Guidance Placeholder</span> */}
               <span className="w-full aspect-square border-2 border-dashed border-zinc-700 rounded-full"></span>
             </div>
 
             {/* Instruction Overlay */}
-            <div className="absolute bottom-10 left-0 right-0 p-6 bg-gradient-to-t from-black to-transparent text-center">
+            <div className="pointer-events-none absolute bottom-0 left-0 right-0 z-20 bg-gradient-to-t from-black to-transparent p-6 text-center">
               <p className="text-sm font-medium">{VIEWS[currentStep].instruction}</p>
             </div>
           </>
