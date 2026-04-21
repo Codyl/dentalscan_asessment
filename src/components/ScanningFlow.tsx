@@ -7,6 +7,8 @@ import type { FaceLandmarkerResult, NormalizedLandmark } from "@mediapipe/tasks-
 import useFaceLandmarker from "@/app/hooks/useFaceLandmarker";
 import getPositioningMessage from "@/utils/helpers/getPositioningMessage";
 
+const STEP_IMAGE_IDS = ["front", "left", "right", "top", "bottom"] as const;
+
 const INNER_MOUTH_INDICES = [
   78, 191, 80, 81, 82, 13, 312, 311, 310, 415, 308, 324, 318, 402, 317, 14, 87, 178, 88, 95,
 ];
@@ -107,7 +109,8 @@ export default function ScanningFlow() {
         lastVideoTimeRef.current = video.currentTime;
         latestResultsRef.current = faceLandmarker.detectForVideo(video, startTimeMs);
 
-        const message = getPositioningMessage(latestResultsRef, video, offscreenCanvasRef);
+        const imageId = STEP_IMAGE_IDS[currentStep];
+        const message = getPositioningMessage(latestResultsRef, video, offscreenCanvasRef, imageId);
         setMessage(message);
 
       }
@@ -319,7 +322,7 @@ export default function ScanningFlow() {
                 autoPlay
                 playsInline
                 muted
-                className="absolute inset-0 z-0 h-full w-full object-cover grayscale opacity-80"
+                className="absolute inset-0 z-0 h-full w-full object-cover grayscale opacity-80 -scale-x-100"
               />
               <canvas
                 ref={canvasRef}

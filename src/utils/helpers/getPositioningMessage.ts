@@ -174,46 +174,73 @@ const getPositioningMessage = (
   latestResultsRef: MutableRefObject<FaceLandmarkerResult | null>,
   video: HTMLVideoElement,
   offscreenCanvasRef: MutableRefObject<HTMLCanvasElement | null>,
+  imageId: 'front' | 'left' | 'right' | 'top' | 'bottom'
 ) => {
   const landmarks = latestResultsRef.current?.faceLandmarks[0];
-        const upperLip = landmarks?.[13];
-        const lowerLip = landmarks?.[14];
+  const upperLip = landmarks?.[13];
+  const lowerLip = landmarks?.[14];
+  const leftEye = landmarks?.[468];
+  const rightEye = landmarks?.[473];
 
-        const mouthOpenness = Math.abs(upperLip?.y - lowerLip?.y);
-        const noseTip = landmarks?.[1];
-        const distance = calculateDistance(landmarks);
+  const mouthOpenness = Math.abs(upperLip?.y - lowerLip?.y);
+  const noseTip = landmarks?.[1];
+  const distance = calculateDistance(landmarks);
+  
+  if (!upperLip || !lowerLip || !noseTip || !leftEye || !rightEye || !landmarks) {
+    return "Please ensure your face is visible in the camera.";
+  }
+  if (distance < 0.3) {
+    return "Please move closer to the camera.";
+  }
+  if (distance > 0.4) {
+    return "Please move away from the camera.";
+  }
 
-        if (!upperLip || !lowerLip || !noseTip || !landmarks) {
-          return "Please ensure your face is visible in the camera.";
-        }
-        else if (distance < 0.3) {
-          return "Please move closer to the camera.";
-        }
-        else if (distance > 0.4) {
-          return "Please move away from the camera.";
-        }
-        else if (noseTip?.y > 0.3 || noseTip?.x < 0.3 || noseTip?.x > 0.7) {
-          return "Please adjust your head position.";
-        }
-        else if (mouthOpenness < 0.05) {
-          return "Please open your mouth wider or use retractors.";
-        }
-        else {
-          const offscreen =
-            offscreenCanvasRef.current ?? (offscreenCanvasRef.current = document.createElement("canvas"));
-          const teethAnalysis = analyzeTeethVisibility(video, landmarks, offscreen);
-          if (!teethAnalysis) {
-            return "Mouth region not clear yet. Hold still and try again.";
-          } else if (!teethAnalysis.teethVisible) {
-            if (teethAnalysis.meanLuma < 72) {
-              return "Too dark inside the mouth. Please improve lighting.";
-            } else {
-              return "Teeth not clearly visible. Open wider and hold steady.";
-            }
-          } else {
-            return "Ready to capture image";
-          }
-        }
+  const eyeYDiff = leftEye.y - rightEye.y;
+  const lipToNoseY = ((upperLip.y + lowerLip.y) / 2) - noseTip.y;
+  const noseEyeCenterDeltaX = noseTip.x - ((leftEye.x + rightEye.x) / 2);
+  const hasStrongEyeTilt = Math.abs(eyeYDiff) > 0.06;
+
+  if (imageId === "front") {
+    if (hasStrongEyeTilt || Math.abs(noseEyeCenterDeltaX) > 0.05) {
+      return "Face straight toward the camera.";
+    }
+  } else if (imageId === "left") {
+    if (noseEyeCenterDeltaX < 0.03 || hasStrongEyeTilt) {
+      return "Turn more to your left.";
+    }
+  } else if (imageId === "right") {
+    if (noseEyeCenterDeltaX > -0.03 || hasStrongEyeTilt) {
+      return "Turn more to your right.";
+    }
+  } else if (imageId === "top") {
+    if (lipToNoseY < 0.12 || hasStrongEyeTilt) {
+      return "Tilt your head back more.";
+    }
+  } else if (imageId === "bottom") {
+    if (lipToNoseY > 0.2 || hasStrongEyeTilt) {
+      return "Tilt your head down more.";
+    }
+  }
+
+  if (mouthOpenness < 0.05) {
+    return "Please open your mouth wider or use retractors.";
+  }
+
+  const offscreen =
+    offscreenCanvasRef.current ?? (offscreenCanvasRef.current = document.createElement("canvas"));
+  const teethAnalysis = analyzeTeethVisibility(video, landmarks, offscreen);
+  if (!teethAnalysis) {
+    return "Mouth region not clear yet. Hold still and try again.";
+  }
+  if (!teethAnalysis.teethVisible) {
+    if (teethAnalysis.meanLuma < 72) {
+      return "Too dark inside the mouth. Please improve lighting.";
+    }
+    return "Teeth not clearly visible. Open wider and hold steady.";
+  }
+
+  return "Ready to capture image";
 };
 
 export default getPositioningMessage;
