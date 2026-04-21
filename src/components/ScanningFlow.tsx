@@ -3,7 +3,7 @@
 import React, { useState, useRef, useCallback, useEffect } from "react";
 import { Camera, CheckCircle2 } from "lucide-react";
 import { DrawingUtils, FaceLandmarker } from "@mediapipe/tasks-vision";
-import type { FaceLandmarkerResult } from "@mediapipe/tasks-vision";
+import type { FaceLandmarkerResult, NormalizedLandmark } from "@mediapipe/tasks-vision";
 import useFaceLandmarker from "@/app/hooks/useFaceLandmarker";
 
 /**
@@ -16,12 +16,17 @@ import useFaceLandmarker from "@/app/hooks/useFaceLandmarker";
  */
 
 export default function ScanningFlow() {
-  const videoRef = useRef<HTMLVideoElement>(null);
-  const canvasRef = useRef<HTMLCanvasElement>(null);
+
+
   const [camReady, setCamReady] = useState(false);
   const [capturedImages, setCapturedImages] = useState<string[]>([]);
   const [currentStep, setCurrentStep] = useState(0);
+  const [message, setMessage] = useState<string | null>(null);
+
   const { faceLandmarker } = useFaceLandmarker();
+
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
 
   const lastVideoTimeRef = useRef(-1);
   const rafRef = useRef(0);
@@ -36,20 +41,34 @@ export default function ScanningFlow() {
 
     let cancelled = false;
 
+    function calculateDistance(landmarks: NormalizedLandmark[]) {
+      const leftEye = landmarks?.[468];
+      const rightEye = landmarks?.[473];
+      if (!leftEye || !rightEye) return 0;
+
+      // Calculate Euclidean Distance in normalized coordinates (0.0 to 1.0)
+      const distance = Math.sqrt(
+        Math.pow(rightEye.x - leftEye.x, 2) +
+        Math.pow(rightEye.y - leftEye.y, 2) +
+        Math.pow(rightEye.z - leftEye.z, 2)
+      );
+
+      return distance;
+    }
+
     function predictWebcam() {
       if (cancelled) return;
 
-      const v = videoRef.current;
       const canvas = canvasRef.current;
-      if (!v || !canvas) {
+      if (!video || !canvas) {
         rafRef.current = requestAnimationFrame(predictWebcam);
         return;
       }
 
       if (
-        v.readyState < HTMLMediaElement.HAVE_CURRENT_DATA ||
-        v.videoWidth === 0 ||
-        v.videoHeight === 0
+        video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA ||
+        video.videoWidth === 0 ||
+        video.videoHeight === 0
       ) {
         rafRef.current = requestAnimationFrame(predictWebcam);
         return;
@@ -61,16 +80,45 @@ export default function ScanningFlow() {
         return;
       }
 
-      if (canvas.width !== v.videoWidth || canvas.height !== v.videoHeight) {
-        canvas.width = v.videoWidth;
-        canvas.height = v.videoHeight;
+      if (canvas.width !== video.videoWidth || canvas.height !== video.videoHeight) {
+        canvas.width = video.videoWidth;
+        canvas.height = video.videoHeight;
         drawingUtilsRef.current = null;
       }
 
       const startTimeMs = performance.now();
-      if (v.currentTime !== lastVideoTimeRef.current) {
-        lastVideoTimeRef.current = v.currentTime;
-        latestResultsRef.current = faceLandmarker.detectForVideo(v, startTimeMs);
+      if (video.currentTime !== lastVideoTimeRef.current) {
+        lastVideoTimeRef.current = video.currentTime;
+        latestResultsRef.current = faceLandmarker.detectForVideo(video, startTimeMs);
+
+        const landmarks = latestResultsRef.current?.faceLandmarks[0];
+        const upperLip = landmarks?.[13];
+        const lowerLip = landmarks?.[14];
+
+        const mouthOpenness = Math.abs(upperLip?.y - lowerLip?.y);
+        const noseTip = landmarks?.[1];
+        const distance = calculateDistance(landmarks);
+
+        if (!upperLip || !lowerLip || !noseTip) {
+          setMessage("Please ensure your face is visible in the camera.");
+        }
+        if (distance < 0.3) {
+          setMessage("Please move closer to the camera.");
+        }
+        else if (distance > 0.4) {
+          setMessage("Please move away from the camera.");
+        }
+        else if (noseTip?.y > 0.1 || noseTip?.x < 0.3 || noseTip?.x > 0.7) {
+          setMessage("Please adjust your head position.");
+          console.log(noseTip?.y, noseTip?.x);
+        }
+        else if (mouthOpenness < 0.05) { // Threshold depends on your needs
+          setMessage("Please open your mouth wider or use retractors.");
+        }
+        else {
+          setMessage('Ready to capture image');
+        }
+
       }
 
       ctx.clearRect(0, 0, canvas.width, canvas.height);
@@ -81,34 +129,34 @@ export default function ScanningFlow() {
       const results = latestResultsRef.current;
       if (results?.faceLandmarks) {
         for (const landmarks of results.faceLandmarks) {
-          drawingUtils.drawConnectors(landmarks, FaceLandmarker.FACE_LANDMARKS_TESSELATION, {
-            color: "#C0C0C070",
-            lineWidth: 1,
-          });
-          drawingUtils.drawConnectors(landmarks, FaceLandmarker.FACE_LANDMARKS_RIGHT_EYE, {
-            color: "#FF3030",
-          });
-          drawingUtils.drawConnectors(landmarks, FaceLandmarker.FACE_LANDMARKS_RIGHT_EYEBROW, {
-            color: "#FF3030",
-          });
-          drawingUtils.drawConnectors(landmarks, FaceLandmarker.FACE_LANDMARKS_LEFT_EYE, {
-            color: "#30FF30",
-          });
-          drawingUtils.drawConnectors(landmarks, FaceLandmarker.FACE_LANDMARKS_LEFT_EYEBROW, {
-            color: "#30FF30",
-          });
-          drawingUtils.drawConnectors(landmarks, FaceLandmarker.FACE_LANDMARKS_FACE_OVAL, {
-            color: "#E0E0E0",
-          });
+          //   drawingUtils.drawConnectors(landmarks, FaceLandmarker.FACE_LANDMARKS_TESSELATION, {
+          //     color: "#C0C0C070",
+          //     lineWidth: 1,
+          //   });
+          //   drawingUtils.drawConnectors(landmarks, FaceLandmarker.FACE_LANDMARKS_RIGHT_EYE, {
+          //     color: "#FF3030",
+          //   });
+          //   drawingUtils.drawConnectors(landmarks, FaceLandmarker.FACE_LANDMARKS_RIGHT_EYEBROW, {
+          //     color: "#FF3030",
+          //   });
+          //   drawingUtils.drawConnectors(landmarks, FaceLandmarker.FACE_LANDMARKS_LEFT_EYE, {
+          //     color: "#30FF30",
+          //   });
+          //   drawingUtils.drawConnectors(landmarks, FaceLandmarker.FACE_LANDMARKS_LEFT_EYEBROW, {
+          //     color: "#30FF30",
+          //   });
+          //   drawingUtils.drawConnectors(landmarks, FaceLandmarker.FACE_LANDMARKS_FACE_OVAL, {
+          //     color: "#E0E0E0",
+          //   });
           drawingUtils.drawConnectors(landmarks, FaceLandmarker.FACE_LANDMARKS_LIPS, {
             color: "#E0E0E0",
           });
-          drawingUtils.drawConnectors(landmarks, FaceLandmarker.FACE_LANDMARKS_RIGHT_IRIS, {
-            color: "#FF3030",
-          });
-          drawingUtils.drawConnectors(landmarks, FaceLandmarker.FACE_LANDMARKS_LEFT_IRIS, {
-            color: "#30FF30",
-          });
+          //   drawingUtils.drawConnectors(landmarks, FaceLandmarker.FACE_LANDMARKS_RIGHT_IRIS, {
+          //     color: "#FF3030",
+          //   });
+          //   drawingUtils.drawConnectors(landmarks, FaceLandmarker.FACE_LANDMARKS_LEFT_IRIS, {
+          //     color: "#30FF30",
+          //   });
         }
       }
 
@@ -198,7 +246,7 @@ export default function ScanningFlow() {
       <div className="relative aspect-[3/4] w-full max-w-md overflow-hidden bg-zinc-950">
         {currentStep < 5 ? (
           <>
-            <div className="absolute inset-0 z-[12] -scale-x-100">
+            <div className="absolute inset-0 z-[12] scale-x-100">
               <video
                 ref={videoRef}
                 autoPlay
@@ -213,7 +261,10 @@ export default function ScanningFlow() {
               />
               {/* TODO: Implement the Guidance Overlay here */}
               <div className="pointer-events-none absolute inset-0 z-[11] flex items-center justify-center border-2 border-dashed border-zinc-700">
-                <span className="aspect-square w-full rounded-full border-2 border-dashed border-zinc-700" />
+                <span className="aspect-square w-3/4 rounded-full border-2 border-dashed border-zinc-700" />
+                <div className="absolute top-full left-1/2 -translate-x-1/2 -translate-y-[200%] flex items-center justify-center">
+                  {message && <div className="bg-white text-black p-2 rounded-md"><p className="text-sm">{message}</p></div>}
+                </div>
               </div>
             </div>
 

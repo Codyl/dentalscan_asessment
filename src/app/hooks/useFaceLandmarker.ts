@@ -17,12 +17,14 @@ export default function useFaceLandmarker() {
         "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@latest/wasm"
       );
       const landmarker = await FaceLandmarker.createFromOptions(vision, {
-        baseOptions: { modelAssetPath: FACE_LANDMARKER_MODEL },
+        baseOptions: { modelAssetPath: FACE_LANDMARKER_MODEL, delegate: "GPU" },
         runningMode: "VIDEO",
         numFaces: 1,
         minFaceDetectionConfidence: 0.5,
         minFacePresenceConfidence: 0.5,
         minTrackingConfidence: 0.5,
+        outputFacialTransformationMatrixes: true,
+        outputFaceBlendshapes: true,
       });
       if (cancelled) {
         landmarker.close();
