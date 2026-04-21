@@ -2,12 +2,13 @@
 
 import React, { useState, useRef, useCallback, useEffect } from "react";
 import { Camera, CheckCircle2 } from "lucide-react";
-import useFaceDetector from "@/app/hooks/useFaceDetector";
-import { displayVideoDetections } from "@/utils/helpers/displayVideoDetections";
+import { DrawingUtils, FaceLandmarker } from "@mediapipe/tasks-vision";
+import type { FaceLandmarkerResult } from "@mediapipe/tasks-vision";
+import useFaceLandmarker from "@/app/hooks/useFaceLandmarker";
 
 /**
  * CHALLENGE: SCAN ENHANCEMENT
- * 
+ *
  * Your goal is to improve the User Experience of the Scanning Flow.
  * 1. Implement a Visual Guidance Overlay (e.g., a circle or mouth outline) on the video feed.
  * 2. Add real-time feedback to the user (e.g., "Face not centered", "Move closer").
@@ -16,23 +17,22 @@ import { displayVideoDetections } from "@/utils/helpers/displayVideoDetections";
 
 export default function ScanningFlow() {
   const videoRef = useRef<HTMLVideoElement>(null);
-  const overlayChildrenRef = useRef<HTMLElement[]>([]);
-  /** Sibling of video inside the mirrored wrapper — detection overlays append here (same transform as video). */
-  const overlayLayerRef = useRef<HTMLDivElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
   const [camReady, setCamReady] = useState(false);
   const [capturedImages, setCapturedImages] = useState<string[]>([]);
   const [currentStep, setCurrentStep] = useState(0);
-  const { faceDetector } = useFaceDetector();
+  const { faceLandmarker } = useFaceLandmarker();
 
   const lastVideoTimeRef = useRef(-1);
   const rafRef = useRef(0);
+  const latestResultsRef = useRef<FaceLandmarkerResult | null>(null);
+  const drawingUtilsRef = useRef<DrawingUtils | null>(null);
 
   useEffect(() => {
-    if (!faceDetector || !camReady || currentStep >= 5) return;
+    if (!faceLandmarker || !camReady || currentStep >= 5) return;
 
     const video = videoRef.current;
-    const overlayLayer = overlayLayerRef.current;
-    if (!video || !overlayLayer) return;
+    if (!video) return;
 
     let cancelled = false;
 
@@ -40,8 +40,8 @@ export default function ScanningFlow() {
       if (cancelled) return;
 
       const v = videoRef.current;
-      const layer = overlayLayerRef.current;
-      if (!v || !layer) {
+      const canvas = canvasRef.current;
+      if (!v || !canvas) {
         rafRef.current = requestAnimationFrame(predictWebcam);
         return;
       }
@@ -55,11 +55,61 @@ export default function ScanningFlow() {
         return;
       }
 
+      const ctx = canvas.getContext("2d");
+      if (!ctx) {
+        rafRef.current = requestAnimationFrame(predictWebcam);
+        return;
+      }
+
+      if (canvas.width !== v.videoWidth || canvas.height !== v.videoHeight) {
+        canvas.width = v.videoWidth;
+        canvas.height = v.videoHeight;
+        drawingUtilsRef.current = null;
+      }
+
       const startTimeMs = performance.now();
       if (v.currentTime !== lastVideoTimeRef.current) {
         lastVideoTimeRef.current = v.currentTime;
-        const detections = faceDetector.detectForVideo(v, startTimeMs).detections;
-        displayVideoDetections(detections, layer, overlayChildrenRef.current, v);
+        latestResultsRef.current = faceLandmarker.detectForVideo(v, startTimeMs);
+      }
+
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      const drawingUtils =
+        drawingUtilsRef.current ?? (drawingUtilsRef.current = new DrawingUtils(ctx));
+
+      const results = latestResultsRef.current;
+      if (results?.faceLandmarks) {
+        for (const landmarks of results.faceLandmarks) {
+          drawingUtils.drawConnectors(landmarks, FaceLandmarker.FACE_LANDMARKS_TESSELATION, {
+            color: "#C0C0C070",
+            lineWidth: 1,
+          });
+          drawingUtils.drawConnectors(landmarks, FaceLandmarker.FACE_LANDMARKS_RIGHT_EYE, {
+            color: "#FF3030",
+          });
+          drawingUtils.drawConnectors(landmarks, FaceLandmarker.FACE_LANDMARKS_RIGHT_EYEBROW, {
+            color: "#FF3030",
+          });
+          drawingUtils.drawConnectors(landmarks, FaceLandmarker.FACE_LANDMARKS_LEFT_EYE, {
+            color: "#30FF30",
+          });
+          drawingUtils.drawConnectors(landmarks, FaceLandmarker.FACE_LANDMARKS_LEFT_EYEBROW, {
+            color: "#30FF30",
+          });
+          drawingUtils.drawConnectors(landmarks, FaceLandmarker.FACE_LANDMARKS_FACE_OVAL, {
+            color: "#E0E0E0",
+          });
+          drawingUtils.drawConnectors(landmarks, FaceLandmarker.FACE_LANDMARKS_LIPS, {
+            color: "#E0E0E0",
+          });
+          drawingUtils.drawConnectors(landmarks, FaceLandmarker.FACE_LANDMARKS_RIGHT_IRIS, {
+            color: "#FF3030",
+          });
+          drawingUtils.drawConnectors(landmarks, FaceLandmarker.FACE_LANDMARKS_LEFT_IRIS, {
+            color: "#30FF30",
+          });
+        }
       }
 
       rafRef.current = requestAnimationFrame(predictWebcam);
@@ -84,16 +134,16 @@ export default function ScanningFlow() {
       cancelled = true;
       cancelAnimationFrame(rafRef.current);
       video.removeEventListener("loadeddata", startLoop);
-      const layer = overlayLayerRef.current;
-      for (const el of overlayChildrenRef.current) {
-        if (layer && el.parentNode === layer) {
-          layer.removeChild(el);
-        }
-      }
-      overlayChildrenRef.current.length = 0;
       lastVideoTimeRef.current = -1;
+      latestResultsRef.current = null;
+      drawingUtilsRef.current = null;
+      const c = canvasRef.current;
+      const cx = c?.getContext("2d");
+      if (c && cx) {
+        cx.clearRect(0, 0, c.width, c.height);
+      }
     };
-  }, [faceDetector, camReady, currentStep]);
+  }, [faceLandmarker, camReady, currentStep]);
 
   const VIEWS = [
     { label: "Front View", instruction: "Smile and look straight at the camera." },
@@ -156,15 +206,15 @@ export default function ScanningFlow() {
                 muted
                 className="absolute inset-0 z-0 h-full w-full object-cover grayscale opacity-80"
               />
+              <canvas
+                ref={canvasRef}
+                className="pointer-events-none absolute inset-0 z-[13] h-full w-full object-cover"
+                aria-hidden
+              />
               {/* TODO: Implement the Guidance Overlay here */}
               <div className="pointer-events-none absolute inset-0 z-[11] flex items-center justify-center border-2 border-dashed border-zinc-700">
                 <span className="aspect-square w-full rounded-full border-2 border-dashed border-zinc-700" />
               </div>
-              <div
-                ref={overlayLayerRef}
-                className="pointer-events-none absolute inset-0 z-[15]"
-                aria-hidden
-              />
             </div>
 
             {/* Instruction Overlay */}
@@ -200,7 +250,7 @@ export default function ScanningFlow() {
         {VIEWS.map((v, i) => (
           <div
             key={i}
-            className={`w-16 h-20 rounded border-2 shrink-0 ${i === currentStep ? 'border-blue-500 bg-blue-500/10' : 'border-zinc-800'}`}
+            className={`w-16 h-20 rounded border-2 shrink-0 ${i === currentStep ? "border-blue-500 bg-blue-500/10" : "border-zinc-800"}`}
           >
             {capturedImages[i] ? (
               <img src={capturedImages[i]} className="w-full h-full object-cover" />
