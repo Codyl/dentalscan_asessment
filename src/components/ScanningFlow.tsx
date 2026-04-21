@@ -2,6 +2,7 @@
 
 import React, { useState, useRef, useCallback, useEffect } from "react";
 import { Camera, RefreshCw, CheckCircle2 } from "lucide-react";
+import useFaceDetector from "@/app/hooks/useFaceDetector";
 
 /**
  * CHALLENGE: SCAN ENHANCEMENT
@@ -17,6 +18,28 @@ export default function ScanningFlow() {
   const [camReady, setCamReady] = useState(false);
   const [capturedImages, setCapturedImages] = useState<string[]>([]);
   const [currentStep, setCurrentStep] = useState(0);
+  const { faceDetector } = useFaceDetector();
+
+  let lastVideoTime = -1;
+  function renderLoop(): void {
+    const video = document.getElementById("video") as HTMLVideoElement;
+
+    if (video?.readyState >= 2 / HTMLMediaElement.HAVE_CURRENT_DATA && video.videoHeight > 0 && video.videoWidth > 0 && video.currentTime !== lastVideoTime) {
+      const detections = faceDetector.detectForVideo(video, video.currentTime * 1000);
+      // console.log(detections);
+      lastVideoTime = video.currentTime;
+    }
+
+    requestAnimationFrame(() => {
+      renderLoop();
+    });
+  }
+
+  useEffect(() => {
+    if (faceDetector) {
+      renderLoop();
+    }
+  }, [faceDetector]);
 
   const VIEWS = [
     { label: "Front View", instruction: "Smile and look straight at the camera." },
@@ -76,6 +99,7 @@ export default function ScanningFlow() {
               autoPlay
               playsInline
               className="w-full h-full object-cover grayscale opacity-80"
+              id="video"
             />
 
             {/* TODO: Implement the Guidance Overlay here */}
