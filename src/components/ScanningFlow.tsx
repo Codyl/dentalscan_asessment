@@ -18,6 +18,13 @@ type TeethDetectionMetrics = {
   teethVisible: boolean;
 };
 
+type ThreadMessage = {
+  id: string;
+  content: string;
+  sender: string;
+  createdAt: string;
+};
+
 function clampToBounds(value: number, min: number, max: number) {
   return Math.max(min, Math.min(max, value));
 }
@@ -176,6 +183,14 @@ export default function ScanningFlow() {
   const [capturedImages, setCapturedImages] = useState<string[]>([]);
   const [currentStep, setCurrentStep] = useState(0);
   const [message, setMessage] = useState<string | null>(null);
+  const [scanId, setScanId] = useState<string | null>(null);
+  const [scanSubmitted, setScanSubmitted] = useState(false);
+  const [scanSubmissionError, setScanSubmissionError] = useState<string | null>(null);
+  const [threadId, setThreadId] = useState<string | null>(null);
+  const [threadMessages, setThreadMessages] = useState<ThreadMessage[]>([]);
+  const [draftMessage, setDraftMessage] = useState("");
+  const [isSendingMessage, setIsSendingMessage] = useState(false);
+  const [messagingError, setMessagingError] = useState<string | null>(null);
 
   const { faceLandmarker } = useFaceLandmarker();
 
@@ -267,7 +282,7 @@ export default function ScanningFlow() {
           setMessage("Please adjust your head position.");
           console.log(noseTip?.y, noseTip?.x);
         }
-        else if (mouthOpenness < 0.05) { // Threshold depends on your needs
+        else if (mouthOpenness < 0.05) {
           setMessage("Please open your mouth wider or use retractors.");
         }
         else {
@@ -365,18 +380,131 @@ export default function ScanningFlow() {
     }
   }, []);
 
+  useEffect(() => {
+    if (currentStep < 5 || scanSubmitted) return;
+
+    let cancelled = false;
+    const submitScan = async () => {
+      setScanSubmissionError(null);
+      const nextScanId = `scan-${Date.now()}`;
+      try {
+        const scanResponse = await fetch("/api/notify", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            scanId: nextScanId,
+            status: "completed",
+            clinicId: "clinic-demo",
+            images: capturedImages,
+          }),
+        });
+
+        if (!scanResponse.ok) {
+          throw new Error("Failed to submit scan notification.");
+        }
+
+        const scanPayload = (await scanResponse.json()) as {
+          scan?: { id?: string };
+          notification?: { message?: string };
+        };
+
+        if (!cancelled) {
+          setScanSubmitted(true);
+          setScanId(scanPayload.scan?.id ?? nextScanId);
+          setMessage(scanPayload.notification?.message ?? "Scan uploaded and clinic notified.");
+        }
+      } catch (error) {
+        if (!cancelled) {
+          setScanSubmissionError("Could not complete upload. Please retry.");
+          console.error(error);
+        }
+      }
+    };
+
+    void submitScan();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [capturedImages, currentStep, scanSubmitted]);
+
+  const sendMessage = useCallback(async () => {
+    const normalizedContent = draftMessage.trim();
+    if (!normalizedContent) return;
+
+    setIsSendingMessage(true);
+    setMessagingError(null);
+
+    try {
+      const response = await fetch("/api/messaging", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          threadId,
+          content: normalizedContent,
+          sender: "patient",
+          patientId: "patient-demo",
+        }),
+      });
+
+      if (!response.ok) {
+        throw new Error("Could not send message.");
+      }
+
+      const payload = (await response.json()) as {
+        threadId: string;
+        message: ThreadMessage;
+      };
+
+      setThreadId(payload.threadId);
+      setThreadMessages((prev) => [...prev, payload.message]);
+      setDraftMessage("");
+    } catch (error) {
+      setMessagingError("Message failed to send. Try again.");
+      console.error(error);
+    } finally {
+      setIsSendingMessage(false);
+    }
+  }, [draftMessage, threadId]);
+
+  useEffect(() => {
+    if (!threadId) return;
+
+    let cancelled = false;
+    const loadThreadMessages = async () => {
+      try {
+        const response = await fetch(`/api/messaging?threadId=${threadId}`);
+        if (!response.ok) return;
+        const payload = (await response.json()) as { messages?: ThreadMessage[] };
+        if (!cancelled && payload.messages) {
+          setThreadMessages(payload.messages);
+        }
+      } catch (error) {
+        console.error(error);
+      }
+    };
+
+    void loadThreadMessages();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [threadId]);
+
   return (
     <div className="flex flex-col items-center bg-black min-h-screen text-white">
       {/* Header */}
       <div className="p-4 w-full bg-zinc-900 border-b border-zinc-800 flex justify-between">
         <h1 className="font-bold text-blue-400">DentalScan AI</h1>
-        <span className="text-xs text-zinc-500">Step {currentStep + 1}/5</span>
+        <span className="text-xs text-zinc-500">
+          {currentStep < 5 ? `Step ${currentStep + 1}/5` : "Scan Result"}
+        </span>
       </div>
 
       {/* Main Viewport */}
-      <div className="relative aspect-[3/4] w-full max-w-md overflow-hidden bg-zinc-950">
+      <div className="relative w-full max-w-5xl overflow-hidden bg-zinc-950">
         {currentStep < 5 ? (
-          <>
+          <div className="relative mx-auto aspect-[3/4] w-full max-w-md">
             <div className="absolute inset-0 z-[12] scale-x-100">
               <video
                 ref={videoRef}
@@ -403,12 +531,65 @@ export default function ScanningFlow() {
             <div className="pointer-events-none absolute bottom-0 left-0 right-0 z-20 bg-gradient-to-t from-black to-transparent p-6 text-center">
               <p className="text-sm font-medium">{VIEWS[currentStep].instruction}</p>
             </div>
-          </>
+          </div>
         ) : (
-          <div className="text-center p-10">
-            <CheckCircle2 size={48} className="text-green-500 mx-auto mb-4" />
-            <h2 className="text-xl font-bold">Scan Complete</h2>
-            <p className="text-zinc-400 mt-2">Uploading results...</p>
+          <div className="grid gap-4 p-6 md:grid-cols-[2fr_1fr]">
+            <div className="rounded-xl border border-zinc-800 bg-zinc-900/60 p-6">
+              <CheckCircle2 size={48} className="text-green-500 mb-4" />
+              <h2 className="text-xl font-bold">Scan Complete</h2>
+              <p className="text-zinc-400 mt-2">
+                {scanSubmitted ? "Clinic has been alerted to join telehealth." : "Uploading results..."}
+              </p>
+              {scanSubmissionError && <p className="mt-3 text-sm text-red-400">{scanSubmissionError}</p>}
+              {scanId && <p className="mt-3 text-xs text-zinc-500">Reference: {scanId}</p>}
+              <div className="mt-4 grid grid-cols-5 gap-2">
+                {capturedImages.map((image, idx) => (
+                  <img
+                    key={`${image}-${idx}`}
+                    src={image}
+                    alt={`Captured view ${idx + 1}`}
+                    className="h-20 w-full rounded border border-zinc-700 object-cover"
+                  />
+                ))}
+              </div>
+            </div>
+
+            <aside className="rounded-xl border border-zinc-800 bg-zinc-900/60 p-4">
+              <h3 className="text-sm font-semibold text-blue-300">Quick Message to Clinic</h3>
+              <p className="mt-1 text-xs text-zinc-400">Share symptoms, urgency, or preferred callback details.</p>
+
+              <div className="mt-4 h-56 space-y-2 overflow-y-auto rounded border border-zinc-800 bg-black/30 p-3">
+                {threadMessages.length === 0 ? (
+                  <p className="text-xs text-zinc-500">No messages yet.</p>
+                ) : (
+                  threadMessages.map((item) => (
+                    <div
+                      key={item.id}
+                      className={`rounded-md px-3 py-2 text-sm ${
+                        item.sender === "patient" ? "bg-blue-500/20 text-blue-100" : "bg-zinc-800 text-zinc-200"
+                      }`}
+                    >
+                      {item.content}
+                    </div>
+                  ))
+                )}
+              </div>
+
+              <textarea
+                value={draftMessage}
+                onChange={(event) => setDraftMessage(event.target.value)}
+                className="mt-3 h-20 w-full resize-none rounded-md border border-zinc-700 bg-black/30 p-2 text-sm outline-none focus:border-blue-500"
+                placeholder="Type a quick message..."
+              />
+              {messagingError && <p className="mt-2 text-xs text-red-400">{messagingError}</p>}
+              <button
+                onClick={() => void sendMessage()}
+                disabled={isSendingMessage || !draftMessage.trim()}
+                className="mt-3 w-full rounded-md bg-blue-600 px-3 py-2 text-sm font-medium disabled:cursor-not-allowed disabled:bg-zinc-700"
+              >
+                {isSendingMessage ? "Sending..." : "Send to Clinic"}
+              </button>
+            </aside>
           </div>
         )}
       </div>
@@ -428,20 +609,22 @@ export default function ScanningFlow() {
       </div>
 
       {/* Thumbnails */}
-      <div className="flex gap-2 p-4 overflow-x-auto w-full">
-        {VIEWS.map((v, i) => (
-          <div
-            key={i}
-            className={`w-16 h-20 rounded border-2 shrink-0 ${i === currentStep ? "border-blue-500 bg-blue-500/10" : "border-zinc-800"}`}
-          >
-            {capturedImages[i] ? (
-              <img src={capturedImages[i]} className="w-full h-full object-cover" />
-            ) : (
-              <div className="w-full h-full flex items-center justify-center text-[10px] text-zinc-700">{i + 1}</div>
-            )}
-          </div>
-        ))}
-      </div>
+      {currentStep < 5 && (
+        <div className="flex gap-2 p-4 overflow-x-auto w-full">
+          {VIEWS.map((v, i) => (
+            <div
+              key={i}
+              className={`w-16 h-20 rounded border-2 shrink-0 ${i === currentStep ? "border-blue-500 bg-blue-500/10" : "border-zinc-800"}`}
+            >
+              {capturedImages[i] ? (
+                <img src={capturedImages[i]} className="w-full h-full object-cover" alt={`${v.label} capture`} />
+              ) : (
+                <div className="w-full h-full flex items-center justify-center text-[10px] text-zinc-700">{i + 1}</div>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
