@@ -2,16 +2,12 @@
 
 import React, { useState, useRef, useCallback, useEffect } from "react";
 import { Camera, CheckCircle2 } from "lucide-react";
-import { DrawingUtils, FaceLandmarker } from "@mediapipe/tasks-vision";
-import type { FaceLandmarkerResult, NormalizedLandmark } from "@mediapipe/tasks-vision";
+import { DrawingUtils } from "@mediapipe/tasks-vision";
+import type { FaceLandmarkerResult } from "@mediapipe/tasks-vision";
 import useFaceLandmarker from "@/app/hooks/useFaceLandmarker";
 import getPositioningMessage from "@/utils/helpers/getPositioningMessage";
 
 const STEP_IMAGE_IDS = ["front", "left", "right", "top", "bottom"] as const;
-
-const INNER_MOUTH_INDICES = [
-  78, 191, 80, 81, 82, 13, 312, 311, 310, 415, 308, 324, 318, 402, 317, 14, 87, 178, 88, 95,
-];
 
 type TeethDetectionMetrics = {
   meanLuma: number;
